@@ -1,0 +1,1072 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Voxelizer — 2D Pixel Views → 3D Pixel Model</title>
+<style>
+  :root{
+    --bg:#13151c; --panel:#1b1e28; --panel2:#232735; --line:#313749;
+    --txt:#e6e9f2; --muted:#8b93a7; --accent:#5cc8ff; --accent2:#ff8a5c;
+    --good:#7ee081; --bad:#ff6b6b;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    background:var(--bg);color:var(--txt);overflow:hidden;font-size:12px}
+  #app{display:grid;grid-template-columns:54px 280px 1fr 268px;height:100vh}
+  .panel{background:var(--panel);border-right:1px solid var(--line);overflow-y:auto}
+  .panel:last-child{border-right:none;border-left:1px solid var(--line)}
+  h1{font-size:13px;margin:0;padding:12px 12px 4px;letter-spacing:.5px}
+  .sub{color:var(--muted);font-size:10px;padding:0 12px 10px;line-height:1.5}
+  .sec{border-top:1px solid var(--line);padding:11px 12px}
+  .sec h2{font-size:10px;text-transform:uppercase;letter-spacing:1px;color:var(--muted);margin:0 0 9px}
+  /* toolbar */
+  #toolbar{background:var(--panel);display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 0;border-right:1px solid var(--line)}
+  .tool{width:38px;height:38px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);
+    color:var(--txt);cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:16px;transition:.12s}
+  .tool:hover{border-color:var(--accent);color:var(--accent)}
+  .tool.active{background:var(--accent);color:#06121b;border-color:var(--accent)}
+  .tool small{position:absolute}
+  /* slots */
+  .slots{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+  .slot{background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:6px;text-align:center;cursor:pointer;position:relative}
+  .slot:hover{border-color:var(--accent)}
+  .slot .lbl{font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px}
+  .slot canvas{width:100%;height:60px;image-rendering:pixelated;background:
+      repeating-conic-gradient(#2a2f3d 0% 25%, #222633 0% 50%) 50%/12px 12px;border-radius:4px;display:block}
+  .slot.filled .lbl{color:var(--good)}
+  .slot .x{position:absolute;top:2px;right:4px;color:var(--bad);font-size:13px;display:none;cursor:pointer}
+  .slot.filled .x{display:block}
+  /* controls */
+  label.row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:7px 0;color:var(--muted)}
+  label.row input[type=checkbox]{accent-color:var(--accent);width:15px;height:15px}
+  input[type=range]{accent-color:var(--accent);width:120px}
+  select,input[type=number]{background:var(--panel2);color:var(--txt);border:1px solid var(--line);
+    border-radius:5px;padding:4px 6px;font-family:inherit;font-size:11px}
+  button.btn{width:100%;background:var(--accent);color:#06121b;border:none;border-radius:7px;
+    padding:10px;font-weight:700;font-family:inherit;font-size:12px;cursor:pointer;letter-spacing:.5px}
+  button.btn:hover{filter:brightness(1.08)}
+  button.btn.ghost{background:var(--panel2);color:var(--txt);border:1px solid var(--line)}
+  button.btn.ghost:hover{border-color:var(--accent);color:var(--accent)}
+  button.btn.sm{padding:7px;font-size:11px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+  /* palette */
+  #palette{display:flex;flex-wrap:wrap;gap:4px}
+  .sw{width:20px;height:20px;border-radius:4px;border:1px solid #0006;cursor:pointer}
+  .sw.active{outline:2px solid var(--txt);outline-offset:1px}
+  #curColorWrap{display:flex;align-items:center;gap:8px;margin-bottom:9px}
+  #curColor{width:38px;height:38px;border:none;border-radius:7px;background:none;cursor:pointer;padding:0}
+  #curColor::-webkit-color-swatch-wrapper{padding:0}
+  #curColor::-webkit-color-swatch{border:1px solid var(--line);border-radius:7px}
+  /* viewport */
+  #viewport{position:relative;background:radial-gradient(circle at 50% 35%, #1a2030 0%, #0d0f15 100%)}
+  #c{display:block;width:100%;height:100%;touch-action:none}
+  #hud{position:absolute;left:12px;bottom:10px;color:var(--muted);font-size:10px;line-height:1.6;pointer-events:none;text-shadow:0 1px 2px #000}
+  #hud b{color:var(--accent)}
+  #stats{position:absolute;right:12px;top:10px;color:var(--muted);font-size:10px;text-align:right;text-shadow:0 1px 2px #000}
+  #dropmsg{position:absolute;inset:0;display:none;align-items:center;justify-content:center;
+    background:#0b0e14cc;color:var(--accent);font-size:18px;border:3px dashed var(--accent);pointer-events:none;z-index:5}
+  #drop.show #dropmsg{display:flex}
+  .note{color:var(--muted);font-size:10px;line-height:1.5;margin-top:7px}
+  .kbd{background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:1px 5px;color:var(--txt)}
+  /* 2D editor modal */
+  #editor{position:fixed;inset:0;background:#0a0c11ee;display:none;align-items:center;justify-content:center;z-index:20}
+  #editor.show{display:flex}
+  #editorBox{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:10px}
+  #editCanvas{image-rendering:pixelated;background:repeating-conic-gradient(#2a2f3d 0% 25%,#222633 0% 50%) 50%/16px 16px;
+    border:1px solid var(--line);cursor:crosshair;touch-action:none}
+  .erow{display:flex;gap:8px;align-items:center}
+  a.dl{display:none}
+  .tag{display:inline-block;background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:1px 6px;color:var(--muted);font-size:10px;margin-left:6px}
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- TOOLBAR -->
+  <div id="toolbar">
+    <div class="tool active" data-tool="orbit" title="Orbit / camera (O)">🖐</div>
+    <div class="tool" data-tool="paint" title="Pencil — paint a face (B). Shift = whole voxel">✏️</div>
+    <div class="tool" data-tool="add" title="Build — add a voxel (G)">➕</div>
+    <div class="tool" data-tool="erase" title="Erase voxel (E)">⌫</div>
+    <div class="tool" data-tool="bucket" title="Bucket fill same-color faces (F)">🪣</div>
+    <div class="tool" data-tool="eyedrop" title="Eyedropper (I)">💉</div>
+  </div>
+
+  <!-- LEFT: views + build -->
+  <div class="panel">
+    <h1>VOXELIZER</h1>
+    <div class="sub">Turn Front / Side / Top pixel-art views into a 3D pixel model. Drag PNGs anywhere, or click a slot.</div>
+
+    <div class="sec">
+      <h2>Source Views (up to 6)</h2>
+      <div class="slots" id="slots"></div>
+      <div class="note">Drag files named <i>front / side / top / back / left / right / bottom</i> to auto-sort. Double-click a slot to draw/edit it.</div>
+      <button class="btn ghost sm" id="loadExample" style="margin-top:9px">Load ambulance example</button>
+    </div>
+
+    <div class="sec">
+      <h2>Alignment</h2>
+      <label class="row">Front flip X <input type="checkbox" id="flipFrontX"></label>
+      <label class="row">Side flip X (depth) <input type="checkbox" id="flipSideX"></label>
+      <label class="row">Top flip X <input type="checkbox" id="flipTopX"></label>
+      <label class="row">Top flip Y (depth) <input type="checkbox" id="flipTopY"></label>
+      <div class="note">If the combined shape looks mirrored, toggle these — it rebuilds live.</div>
+    </div>
+
+    <div class="sec">
+      <h2>Build settings</h2>
+      <label class="row">Alpha threshold <span><input type="range" id="thresh" min="1" max="254" value="60"><b id="threshV" style="color:var(--accent)">60</b></span></label>
+      <label class="row">Detail
+        <select id="detail">
+          <option value="1">Full</option>
+          <option value="2">Half</option>
+          <option value="3">Third</option>
+          <option value="4">Quarter</option>
+        </select>
+      </label>
+      <label class="row">Extrude (1 view) <input type="number" id="extrude" value="16" min="1" max="128" style="width:60px"></label>
+      <button class="btn" id="build" style="margin-top:6px">⛏ GENERATE 3D MODEL</button>
+    </div>
+  </div>
+
+  <!-- CENTER: 3D -->
+  <div id="viewport">
+    <canvas id="c"></canvas>
+    <div id="drop"><div id="dropmsg">Drop pixel-art PNGs to load views</div></div>
+    <div id="stats"></div>
+    <div id="hud">
+      <div><b>L-drag</b> rotate · <b>R-drag</b> pan · <b>wheel</b> zoom</div>
+      <div>With a tool: <b>L-drag</b> edits the model · hold <b>Alt</b> to orbit</div>
+    </div>
+  </div>
+
+  <!-- RIGHT: paint + export -->
+  <div class="panel">
+    <div class="sec">
+      <h2>Color</h2>
+      <div id="curColorWrap">
+        <input type="color" id="curColor" value="#ffffff">
+        <div>
+          <div style="color:var(--muted)">Current paint color</div>
+          <div id="curHex" style="color:var(--accent)">#ffffff</div>
+        </div>
+      </div>
+      <div id="palette"></div>
+      <div class="note">Palette is pulled from your source art. Use <span class="kbd">I</span> to pick a color off the model.</div>
+    </div>
+
+    <div class="sec">
+      <h2>Display</h2>
+      <label class="row">Smoothness <span><input type="range" id="smooth" min="0" max="8" value="2"><b id="smoothV" style="color:var(--accent)">2</b></span></label>
+      <div class="note" style="margin:-2px 0 8px">0 = sharp voxels (best for editing). Higher = rounder, more realistic surface.</div>
+      <label class="row">Shading <input type="checkbox" id="shaded" checked></label>
+      <label class="row">Orthographic <input type="checkbox" id="ortho"></label>
+      <label class="row">Grid & axes <input type="checkbox" id="helpers" checked></label>
+      <div class="grid2" style="margin-top:8px">
+        <button class="btn ghost sm" data-view="front">Front</button>
+        <button class="btn ghost sm" data-view="side">Side</button>
+        <button class="btn ghost sm" data-view="top">Top</button>
+        <button class="btn ghost sm" data-view="iso">Iso</button>
+      </div>
+    </div>
+
+    <div class="sec">
+      <h2>Sprite export <span class="tag">any angle</span></h2>
+      <label class="row">Output size
+        <select id="spriteSize">
+          <option>32</option><option selected>64</option><option>128</option><option>256</option>
+        </select>
+      </label>
+      <label class="row">Supersample <select id="ss"><option>4</option><option selected>8</option><option>16</option></select></label>
+      <button class="btn sm" id="renderSprite" style="margin-bottom:7px">📸 Render current view</button>
+      <label class="row">Turnaround frames <input type="number" id="turnN" value="8" min="2" max="32" style="width:60px"></label>
+      <button class="btn ghost sm" id="renderTurn">🎞 Render turnaround sheet</button>
+    </div>
+
+    <div class="sec">
+      <h2>Model export</h2>
+      <div class="grid2">
+        <button class="btn ghost sm" id="expGLB">.GLB</button>
+        <button class="btn ghost sm" id="expOBJ">.OBJ</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 2D paint editor -->
+<div id="editor"><div id="editorBox">
+  <div class="erow" style="justify-content:space-between">
+    <b id="editTitle">Edit view</b>
+    <div class="erow">
+      <button class="btn ghost sm" id="edPencil" style="width:auto">✏️</button>
+      <button class="btn ghost sm" id="edErase" style="width:auto">⌫</button>
+      <button class="btn ghost sm" id="edPick" style="width:auto">💉</button>
+      <input type="color" id="edColor" value="#ffffff" style="width:34px;height:30px;padding:0;border:none;background:none">
+    </div>
+  </div>
+  <canvas id="editCanvas"></canvas>
+  <div class="erow" style="justify-content:flex-end">
+    <button class="btn ghost sm" id="edCancel" style="width:auto">Close</button>
+    <button class="btn sm" id="edApply" style="width:auto">Apply</button>
+  </div>
+</div></div>
+
+<a class="dl" id="dl"></a>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+
+/* ============================================================ *
+ *  STATE
+ * ============================================================ */
+const SLOTS = ['front','back','left','right','top','bottom'];
+const slots = {}; // name -> {w,h,data:Uint8ClampedArray}
+let W=0,H=0,D=0;            // voxel grid dims
+let occ=null;              // Uint8Array(W*H*D)
+const overrides = new Map(); // (vi*6+f) -> 0xRRGGBB  (edited face colors)
+let bbox=null;             // {x0,y0,z0,x1,y1,z1} inclusive
+let currentColor = 0xffffff;
+let tool='orbit';
+let smoothness = 2;        // 0 = sharp voxels; >0 = smooth isosurface
+let smoothMode = false;    // true when current mesh is the smooth isosurface
+
+// Face constants: 0:+X 1:-X 2:+Y 3:-Y 4:+Z 5:-Z
+const NORMALS=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+// 4 corners of each face (unit cube, min corner at 0)
+const FACECORNERS=[
+  [[1,0,0],[1,0,1],[1,1,1],[1,1,0]], // +X
+  [[0,0,1],[0,0,0],[0,1,0],[0,1,1]], // -X
+  [[0,1,0],[1,1,0],[1,1,1],[0,1,1]], // +Y
+  [[0,0,1],[1,0,1],[1,0,0],[0,0,0]], // -Y
+  [[1,0,1],[0,0,1],[0,1,1],[1,1,1]], // +Z
+  [[0,0,0],[1,0,0],[1,1,0],[0,1,0]], // -Z
+];
+
+const VI=(x,y,z)=> x + y*W + z*W*H;
+
+/* ============================================================ *
+ *  THREE setup
+ * ============================================================ */
+const canvas=document.getElementById('c');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true,preserveDrawingBuffer:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+const scene=new THREE.Scene();
+
+// resilience: if the GL context is ever lost, pause the loop and rebuild on restore
+let contextLost=false;
+canvas.addEventListener('webglcontextlost',e=>{ e.preventDefault(); contextLost=true;
+  const s=document.getElementById('stats'); if(s) s.innerHTML='⚠ WebGL context lost — recovering…'; },false);
+canvas.addEventListener('webglcontextrestored',()=>{ contextLost=false; resize(); if(occ) rebuild(); updateStats(); },false);
+
+let aspect = innerWidth/innerWidth; // updated in resize
+const persp=new THREE.PerspectiveCamera(45,1,0.1,5000);
+const orthoCam=new THREE.OrthographicCamera(-1,1,1,-1,0.01,5000);
+let camera=persp;
+persp.position.set(70,55,90);
+
+const controls=new OrbitControls(camera,renderer.domElement);
+controls.enableDamping=true; controls.dampingFactor=0.12;
+controls.mouseButtons={LEFT:THREE.MOUSE.ROTATE,MIDDLE:THREE.MOUSE.DOLLY,RIGHT:THREE.MOUSE.PAN};
+
+// lights — hemisphere sky/ground gradient + key & fill for a softer, more realistic look
+const hemi=new THREE.HemisphereLight(0xcfe0ff,0x40372e,0.75); scene.add(hemi);
+const amb=new THREE.AmbientLight(0xffffff,0.25); scene.add(amb);
+const dir=new THREE.DirectionalLight(0xffffff,0.85); dir.position.set(60,100,40); scene.add(dir);
+const dir2=new THREE.DirectionalLight(0xffffff,0.28); dir2.position.set(-50,-20,-60); scene.add(dir2);
+
+// helpers
+const gridHelper=new THREE.GridHelper(256,32,0x2c344a,0x222a39); scene.add(gridHelper);
+const axes=new THREE.AxesHelper(40); scene.add(axes);
+
+// model material(s)
+const matShaded=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
+const matFlat=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide});
+let mesh=new THREE.Mesh(new THREE.BufferGeometry(),matShaded);
+scene.add(mesh);
+
+// hover highlight
+const hl=new THREE.LineSegments(
+  new THREE.EdgesGeometry(new THREE.BoxGeometry(1.02,1.02,1.02)),
+  new THREE.LineBasicMaterial({color:0xffffff}));
+hl.visible=false; scene.add(hl);
+
+let keyToQuad=new Map();   // (vi*6+f) -> quad index (for fast repaint)
+let faceMap=[];            // quad index -> {x,y,z,f,vi}
+let center=new THREE.Vector3();
+
+/* ============================================================ *
+ *  IMAGE / SLOT handling
+ * ============================================================ */
+const slotsEl=document.getElementById('slots');
+SLOTS.forEach(name=>{
+  const d=document.createElement('div');
+  d.className='slot'; d.dataset.name=name;
+  d.innerHTML=`<div class="lbl">${name}</div><canvas width="48" height="36"></canvas><div class="x">×</div>`;
+  d.addEventListener('click',e=>{ if(e.target.classList.contains('x')){clearSlot(name);e.stopPropagation();return;} pickFile(name); });
+  d.addEventListener('dblclick',()=>open2DEditor(name));
+  slotsEl.appendChild(d);
+});
+
+function pickFile(name){
+  const inp=document.createElement('input'); inp.type='file'; inp.accept='image/png,image/*';
+  inp.onchange=()=>{ if(inp.files[0]) fileToSlot(inp.files[0],name); };
+  inp.click();
+}
+function fileToSlot(file,name){
+  const img=new Image();
+  img.onload=()=>{ setSlot(name,img); URL.revokeObjectURL(img.src); };
+  img.src=URL.createObjectURL(file);
+}
+function setSlot(name,img){
+  const c=document.createElement('canvas'); c.width=img.width; c.height=img.height;
+  const ctx=c.getContext('2d',{willReadFrequently:true});
+  ctx.imageSmoothingEnabled=false; ctx.drawImage(img,0,0);
+  let data;
+  try{ data=ctx.getImageData(0,0,c.width,c.height).data; }
+  catch(err){ alert('Could not read pixels (browser security). Drag the PNG in from disk instead, or run via a local server.'); return; }
+  slots[name]={w:img.width,h:img.height,data};
+  drawThumb(name);
+  buildPalette();
+}
+function clearSlot(name){ delete slots[name]; const el=slot(name); el.classList.remove('filled'); const cx=el.querySelector('canvas').getContext('2d'); cx.clearRect(0,0,48,36); }
+const slot=name=>slotsEl.querySelector(`[data-name="${name}"]`);
+function drawThumb(name){
+  const s=slots[name]; const el=slot(name); el.classList.add('filled');
+  const cv=el.querySelector('canvas'); const cx=cv.getContext('2d');
+  cx.imageSmoothingEnabled=false; cx.clearRect(0,0,cv.width,cv.height);
+  // fit
+  const sc=Math.min(cv.width/s.w,cv.height/s.h);
+  const dw=s.w*sc, dh=s.h*sc;
+  const tmp=document.createElement('canvas'); tmp.width=s.w; tmp.height=s.h;
+  tmp.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(s.data),s.w,s.h),0,0);
+  cx.drawImage(tmp,(cv.width-dw)/2,(cv.height-dh)/2,dw,dh);
+}
+
+// Drag & drop, auto-route by filename
+const dropEl=document.getElementById('drop');
+let dragDepth=0;
+['dragenter','dragover'].forEach(ev=>addEventListener(ev,e=>{e.preventDefault(); dropEl.classList.add('show');}));
+addEventListener('dragleave',e=>{ if(--dragDepth<=0){dropEl.classList.remove('show');dragDepth=0;}});
+addEventListener('dragenter',()=>dragDepth++);
+addEventListener('drop',e=>{
+  e.preventDefault(); dropEl.classList.remove('show'); dragDepth=0;
+  for(const f of e.dataTransfer.files){ if(!f.type.startsWith('image')) continue; fileToSlot(f, guessSlot(f.name)); }
+});
+function guessSlot(fn){
+  const n=fn.toLowerCase();
+  if(/back|rear/.test(n))return'back';
+  if(/left/.test(n))return'left';
+  if(/right/.test(n))return'right';
+  if(/bottom|under|down/.test(n))return'bottom';
+  if(/top|up/.test(n))return'top';
+  if(/side/.test(n))return'left';   // generic "side" -> left
+  if(/front/.test(n))return'front';
+  // fallback: first empty
+  return SLOTS.find(s=>!slots[s])||'front';
+}
+
+document.getElementById('loadExample').onclick=()=>{
+  flip.sideX=true;
+  document.getElementById('flipSideX').checked=true;
+  const map={front:'Ambulance_Front_128.png',left:'Ambulance_Side_128.png',top:'Ambulance_Top_128.png'};
+  let pending=0, ok=0;
+  for(const [name,file] of Object.entries(map)){
+    pending++;
+    const img=new Image(); img.crossOrigin='anonymous';
+    img.onload=()=>{ setSlot(name,img); ok++; if(--pending===0 && ok>0) build(); };
+    img.onerror=()=>{ if(--pending===0 && ok===0) alert('Example PNGs not reachable over file://.\nDrag Ambulance_*.png onto the window, or run:\n  python3 -m http.server\nthen open http://localhost:8000'); };
+    img.src=file;
+  }
+};
+
+/* ============================================================ *
+ *  SAMPLING  (voxel space -> source pixels, with flips & scaling)
+ * ============================================================ */
+const flip={frontX:false,sideX:false,topX:false,topY:false};
+['frontX','sideX','topX','topY'].forEach(k=>{
+  const el=document.getElementById('flip'+k[0].toUpperCase()+k.slice(1));
+  el.onchange=()=>{ flip[k]=el.checked; if(occ) build(); };
+});
+
+let TH=60;
+// sample a slot at voxel-normalized coords (u in [0,W or D), v in [0,H or D)) with target dims
+function samp(slotName, u, uMax, v, vMax){
+  const s=slots[slotName]; if(!s) return null;
+  const ix=Math.min(s.w-1, Math.floor((u+0.5)*s.w/uMax));
+  const iy=Math.min(s.h-1, Math.floor((v+0.5)*s.h/vMax));
+  const i=(iy*s.w+ix)*4;
+  return [s.data[i],s.data[i+1],s.data[i+2],s.data[i+3]];
+}
+// silhouette for the three axes (returns true if "solid" there, or true if no view constrains it)
+function silXY(x,y){           // front/back  -> (x,y)
+  if(slots.front){ const fx=flip.frontX?W-1-x:x; const p=samp('front',fx,W,H-1-y,H); return p[3]>TH; }
+  if(slots.back){ const bx=flip.frontX?x:W-1-x; const p=samp('back',bx,W,H-1-y,H); return p[3]>TH; }
+  return null;
+}
+function silZY(z,y){           // left/right  -> (z,y)
+  if(slots.left){ const sz=flip.sideX?D-1-z:z; const p=samp('left',sz,D,H-1-y,H); return p[3]>TH; }
+  if(slots.right){ const sz=flip.sideX?z:D-1-z; const p=samp('right',sz,D,H-1-y,H); return p[3]>TH; }
+  return null;
+}
+function silXZ(x,z){           // top/bottom  -> (x,z)
+  if(slots.top){ const tx=flip.topX?W-1-x:x, tz=flip.topY?D-1-z:z; const p=samp('top',tx,W,tz,D); return p[3]>TH; }
+  if(slots.bottom){ const tx=flip.topX?W-1-x:x, tz=flip.topY?z:D-1-z; const p=samp('bottom',tx,W,tz,D); return p[3]>TH; }
+  return null;
+}
+function pack(p){ return (p[0]<<16)|(p[1]<<8)|p[2]; }
+// derive color of a given face from the source art
+function faceColorFromArt(x,y,z,f){
+  let p=null;
+  switch(f){
+    case 4: // +Z front
+      if(slots.front){const fx=flip.frontX?W-1-x:x;p=samp('front',fx,W,H-1-y,H);}
+      else if(slots.back){const bx=flip.frontX?x:W-1-x;p=samp('back',bx,W,H-1-y,H);} break;
+    case 5: // -Z back
+      if(slots.back){const bx=flip.frontX?x:W-1-x;p=samp('back',bx,W,H-1-y,H);}
+      else if(slots.front){const fx=flip.frontX?W-1-x:x;p=samp('front',fx,W,H-1-y,H);} break;
+    case 1: // -X left
+      if(slots.left){const sz=flip.sideX?D-1-z:z;p=samp('left',sz,D,H-1-y,H);}
+      else if(slots.right){const sz=flip.sideX?z:D-1-z;p=samp('right',sz,D,H-1-y,H);} break;
+    case 0: // +X right
+      if(slots.right){const sz=flip.sideX?z:D-1-z;p=samp('right',sz,D,H-1-y,H);}
+      else if(slots.left){const sz=flip.sideX?D-1-z:z;p=samp('left',sz,D,H-1-y,H);} break;
+    case 2: // +Y top
+      if(slots.top){const tx=flip.topX?W-1-x:x,tz=flip.topY?D-1-z:z;p=samp('top',tx,W,tz,D);}
+      else if(slots.bottom){const tx=flip.topX?W-1-x:x,tz=flip.topY?z:D-1-z;p=samp('bottom',tx,W,tz,D);} break;
+    case 3: // -Y bottom
+      if(slots.bottom){const tx=flip.topX?W-1-x:x,tz=flip.topY?z:D-1-z;p=samp('bottom',tx,W,tz,D);}
+      else if(slots.top){const tx=flip.topX?W-1-x:x,tz=flip.topY?D-1-z:z;p=samp('top',tx,W,tz,D);} break;
+  }
+  if(!p || p[3]<=TH) return 0x9aa0ad; // neutral fallback for unseen interior faces
+  return pack(p);
+}
+function faceColor(x,y,z,f){
+  const k=VI(x,y,z)*6+f;
+  if(overrides.has(k)) return overrides.get(k);
+  return faceColorFromArt(x,y,z,f);
+}
+
+/* ============================================================ *
+ *  GENERATE — silhouette intersection (visual hull)
+ * ============================================================ */
+document.getElementById('thresh').oninput=e=>{TH=+e.target.value;document.getElementById('threshV').textContent=TH;};
+document.getElementById('build').onclick=build;
+
+function dims(){
+  const f=slots.front,b=slots.back,l=slots.left,r=slots.right,t=slots.top,bo=slots.bottom;
+  let w = f?.w||b?.w||t?.w||bo?.w||0;
+  let h = f?.h||b?.h||l?.h||r?.h||0;
+  let d = l?.w||r?.w||t?.h||bo?.h||0;
+  if(!d) d = +document.getElementById('extrude').value||16;  // single/double view -> extrude
+  if(!w) w = t?.w||bo?.w||16;
+  if(!h) h = +document.getElementById('extrude').value||16;
+  const k=+document.getElementById('detail').value;
+  return {w:Math.max(1,Math.round(w/k)),h:Math.max(1,Math.round(h/k)),d:Math.max(1,Math.round(d/k))};
+}
+
+function build(){
+  if(Object.keys(slots).length===0){ alert('Load at least one view first (Front recommended).'); return; }
+  const dm=dims(); W=dm.w; H=dm.h; D=dm.d;
+  if(W*H*D>6_000_000){ if(!confirm('Large volume ('+(W*H*D).toLocaleString()+' voxels). Continue?')) return; }
+  occ=new Uint8Array(W*H*D);
+  overrides.clear();
+  for(let z=0;z<D;z++)for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const a=silXY(x,y), c=silZY(z,y), e=silXZ(x,z);
+    // solid where every PRESENT silhouette is solid (nulls = unconstrained)
+    let solid=true, any=false;
+    if(a!==null){any=true; if(!a)solid=false;}
+    if(c!==null){any=true; if(!c)solid=false;}
+    if(e!==null){any=true; if(!e)solid=false;}
+    occ[VI(x,y,z)] = (any&&solid)?1:0;
+  }
+  computeBbox();
+  rebuild();
+  frameModel();
+  updateStats();
+}
+
+// dispatcher: sharp voxel cubes vs. smooth isosurface
+function rebuild(){ if(smoothness>0) buildSmoothMesh(); else buildMesh(); }
+
+function computeBbox(){
+  let x0=1e9,y0=1e9,z0=1e9,x1=-1,y1=-1,z1=-1;
+  for(let z=0;z<D;z++)for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    if(occ[VI(x,y,z)]){ if(x<x0)x0=x;if(y<y0)y0=y;if(z<z0)z0=z;if(x>x1)x1=x;if(y>y1)y1=y;if(z>z1)z1=z; }
+  }
+  bbox = x1<0 ? null : {x0,y0,z0,x1,y1,z1};
+}
+
+/* ============================================================ *
+ *  MESH builder (per-face quads, vertex colors, pick map)
+ * ============================================================ */
+function buildMesh(){
+  const pos=[],nor=[],col=[]; faceMap=[]; keyToQuad=new Map();
+  center.set(W/2,H/2,D/2);
+  const rng = bbox || {x0:0,y0:0,z0:0,x1:W-1,y1:H-1,z1:D-1};
+  for(let z=rng.z0;z<=rng.z1;z++)for(let y=rng.y0;y<=rng.y1;y++)for(let x=rng.x0;x<=rng.x1;x++){
+    if(!occ[VI(x,y,z)]) continue;
+    for(let f=0;f<6;f++){
+      const n=NORMALS[f]; const nx=x+n[0],ny=y+n[1],nz=z+n[2];
+      const inside = nx>=0&&ny>=0&&nz>=0&&nx<W&&ny<H&&nz<D;
+      if(inside && occ[VI(nx,ny,nz)]) continue; // hidden
+      const rgb=faceColor(x,y,z,f);
+      const r=((rgb>>16)&255)/255, g=((rgb>>8)&255)/255, b=(rgb&255)/255;
+      const c=FACECORNERS[f];
+      // two triangles: 0,1,2 and 0,2,3
+      const quad=faceMap.length;
+      keyToQuad.set(VI(x,y,z)*6+f, quad);
+      const order=[0,1,2,0,2,3];
+      for(const oi of order){
+        const v=c[oi];
+        pos.push(x+v[0]-center.x, y+v[1]-center.y, z+v[2]-center.z);
+        nor.push(n[0],n[1],n[2]);
+        col.push(r,g,b);
+      }
+      faceMap.push({x,y,z,f,vi:VI(x,y,z)});
+    }
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  g.setAttribute('normal',new THREE.Float32BufferAttribute(nor,3));
+  g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));
+  mesh.geometry.dispose();
+  mesh.geometry=g;
+  smoothMode=false;
+}
+
+/* ============================================================ *
+ *  SMOOTH SURFACE  (density field -> Surface Nets -> Taubin relax)
+ * ============================================================ */
+// Naive Surface Nets (Mikola Lysenko, public domain) — dual contouring of a scalar field.
+const SurfaceNets=(function(){
+  const cube_edges=new Int32Array(24), edge_table=new Int32Array(256);
+  (function(){ let k=0;
+    for(let i=0;i<8;++i){ for(let j=1;j<=4;j<<=1){ const p=i^j; if(i<=p){cube_edges[k++]=i;cube_edges[k++]=p;} } }
+    for(let i=0;i<256;++i){ let em=0;
+      for(let j=0;j<24;j+=2){ const a=!!(i&(1<<cube_edges[j])), b=!!(i&(1<<cube_edges[j+1])); em|= a!==b?(1<<(j>>1)):0; }
+      edge_table[i]=em; }
+  })();
+  let buffer=new Int32Array(4096);
+  return function(data,dims){
+    const vertices=[], faces=[]; let n=0;
+    const x=new Int32Array(3), R=new Int32Array([1,dims[0]+1,(dims[0]+1)*(dims[1]+1)]);
+    const grid=new Float32Array(8); let buf_no=1;
+    if(R[2]*2>buffer.length) buffer=new Int32Array(R[2]*2);
+    for(x[2]=0;x[2]<dims[2]-1;++x[2],n+=dims[0],buf_no^=1,R[2]=-R[2]){
+      let m=1+(dims[0]+1)*(1+buf_no*(dims[1]+1));
+      for(x[1]=0;x[1]<dims[1]-1;++x[1],++n,m+=2)
+      for(x[0]=0;x[0]<dims[0]-1;++x[0],++n,++m){
+        let mask=0,g=0,idx=n;
+        for(let k=0;k<2;++k,idx+=dims[0]*(dims[1]-2))
+        for(let j=0;j<2;++j,idx+=dims[0]-2)
+        for(let i=0;i<2;++i,++g,++idx){ const p=data[idx]; grid[g]=p; mask|=(p<0)?(1<<g):0; }
+        if(mask===0||mask===0xff) continue;
+        const edge_mask=edge_table[mask], v=[0,0,0]; let e_count=0;
+        for(let i=0;i<12;++i){
+          if(!(edge_mask&(1<<i))) continue; ++e_count;
+          const e0=cube_edges[i<<1], e1=cube_edges[(i<<1)+1], g0=grid[e0], g1=grid[e1]; let t=g0-g1;
+          if(Math.abs(t)>1e-6) t=g0/t; else continue;
+          for(let j=0,k=1;j<3;++j,k<<=1){ const a=e0&k,b=e1&k;
+            if(a!==b) v[j]+=a?1.0-t:t; else v[j]+=a?1.0:0.0; }
+        }
+        const s=1.0/e_count; for(let i=0;i<3;++i) v[i]=x[i]+s*v[i];
+        buffer[m]=vertices.length; vertices.push(v);
+        for(let i=0;i<3;++i){
+          if(!(edge_mask&(1<<i))) continue;
+          const iu=(i+1)%3, iv=(i+2)%3;
+          if(x[iu]===0||x[iv]===0) continue;
+          const du=R[iu], dv=R[iv];
+          if(mask&1) faces.push([buffer[m],buffer[m-du],buffer[m-du-dv],buffer[m-dv]]);
+          else       faces.push([buffer[m],buffer[m-dv],buffer[m-du-dv],buffer[m-du]]);
+        }
+      }
+    }
+    return {vertices,faces};
+  };
+})();
+
+// separable radius-1 box blur of a 3D field
+function blurAxis(src,sw,sh,sd,axis){
+  const out=new Float32Array(src.length), SI=(x,y,z)=>x+y*sw+z*sw*sh;
+  for(let z=0;z<sd;z++)for(let y=0;y<sh;y++)for(let x=0;x<sw;x++){
+    let s=0,c=0;
+    for(let d=-1;d<=1;d++){ let xx=x,yy=y,zz=z;
+      if(axis===0)xx+=d; else if(axis===1)yy+=d; else zz+=d;
+      if(xx<0||yy<0||zz<0||xx>=sw||yy>=sh||zz>=sd) continue;
+      s+=src[SI(xx,yy,zz)]; c++; }
+    out[SI(x,y,z)]=s/c;
+  }
+  return out;
+}
+
+// volume-preserving Taubin smoothing of the dual mesh
+function taubin(verts,faces,passes){
+  const nbr=new Array(verts.length); for(let i=0;i<verts.length;i++) nbr[i]=new Set();
+  for(const f of faces) for(let i=0;i<4;i++){ const a=f[i],b=f[(i+1)%4]; nbr[a].add(b); nbr[b].add(a); }
+  const pass=(v,lambda)=>{ const out=new Array(v.length);
+    for(let i=0;i<v.length;i++){ const ns=nbr[i];
+      if(ns.size===0){ out[i]=v[i].slice(); continue; }
+      let ax=0,ay=0,az=0; ns.forEach(j=>{ax+=v[j][0];ay+=v[j][1];az+=v[j][2];});
+      const k=ns.size; ax/=k;ay/=k;az/=k;
+      out[i]=[ v[i][0]+lambda*(ax-v[i][0]), v[i][1]+lambda*(ay-v[i][1]), v[i][2]+lambda*(az-v[i][2]) ];
+    } return out; };
+  let v=verts;
+  for(let p=0;p<passes;p++){ v=pass(v,0.5); v=pass(v,-0.53); }
+  for(let i=0;i<verts.length;i++) verts[i]=v[i];
+}
+
+function faceFromNormal(nx,ny,nz){
+  const ax=Math.abs(nx),ay=Math.abs(ny),az=Math.abs(nz);
+  if(ax>=ay&&ax>=az) return nx>0?0:1;
+  if(ay>=az) return ny>0?2:3;
+  return nz>0?4:5;
+}
+
+function buildSmoothMesh(){
+  center.set(W/2,H/2,D/2);
+  const pad=1, sw=W+2*pad, sh=H+2*pad, sd=D+2*pad, SN=sw*sh*sd;
+  const SI=(x,y,z)=>x+y*sw+z*sw*sh;
+  let dens=new Float32Array(SN);
+  for(let z=0;z<D;z++)for(let y=0;y<H;y++)for(let x=0;x<W;x++)
+    if(occ[VI(x,y,z)]) dens[SI(x+pad,y+pad,z+pad)]=1;
+  const blur=Math.max(0,smoothness-2);
+  for(let b=0;b<blur;b++){ dens=blurAxis(dens,sw,sh,sd,0); dens=blurAxis(dens,sw,sh,sd,1); dens=blurAxis(dens,sw,sh,sd,2); }
+  const field=new Float32Array(SN); for(let i=0;i<SN;i++) field[i]=0.5-dens[i]; // inside < 0
+  const sn=SurfaceNets(field,[sw,sh,sd]);
+  if(sn.vertices.length===0){ buildMesh(); return; }
+  taubin(sn.vertices, sn.faces, smoothness*3);
+  // geometry
+  const nv=sn.vertices.length;
+  const positions=new Float32Array(nv*3);
+  for(let i=0;i<nv;i++){ const v=sn.vertices[i];
+    positions[i*3]  =v[0]-pad-center.x;
+    positions[i*3+1]=v[1]-pad-center.y;
+    positions[i*3+2]=v[2]-pad-center.z; }
+  const idx=[];
+  for(const f of sn.faces){ idx.push(f[0],f[1],f[2], f[0],f[2],f[3]); }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  g.setIndex(new THREE.Uint32BufferAttribute(idx,1));
+  g.computeVertexNormals();
+  // per-vertex color by projecting back onto the source views (triplanar by normal)
+  const nrm=g.getAttribute('normal'), colors=new Float32Array(nv*3);
+  for(let i=0;i<nv;i++){
+    const nx=nrm.getX(i),ny=nrm.getY(i),nz=nrm.getZ(i);
+    const f=faceFromNormal(nx,ny,nz);
+    const v=sn.vertices[i];
+    let vx=Math.floor(v[0]-pad-nx*0.5), vy=Math.floor(v[1]-pad-ny*0.5), vz=Math.floor(v[2]-pad-nz*0.5);
+    vx=vx<0?0:vx>=W?W-1:vx; vy=vy<0?0:vy>=H?H-1:vy; vz=vz<0?0:vz>=D?D-1:vz;
+    const rgb=faceColor(vx,vy,vz,f);
+    colors[i*3]=((rgb>>16)&255)/255; colors[i*3+1]=((rgb>>8)&255)/255; colors[i*3+2]=(rgb&255)/255;
+  }
+  g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  mesh.geometry.dispose(); mesh.geometry=g;
+  faceMap=[]; keyToQuad=new Map(); smoothMode=true;
+}
+
+// fast in-place repaint of a single existing face's quad
+function repaintQuad(vi,f,rgb){
+  const quad=keyToQuad.get(vi*6+f); if(quad===undefined) return false;
+  const r=((rgb>>16)&255)/255, g=((rgb>>8)&255)/255, b=(rgb&255)/255;
+  const attr=mesh.geometry.getAttribute('color');
+  const base=quad*6; // 6 verts per quad
+  for(let i=0;i<6;i++) attr.setXYZ(base+i,r,g,b);
+  attr.needsUpdate=true; return true;
+}
+
+/* ============================================================ *
+ *  CAMERA framing & view presets
+ * ============================================================ */
+function frameModel(){
+  if(!bbox){ return; }
+  const r = Math.max(W,H,D);
+  controls.target.set(0,0,0);
+  persp.position.set(r*0.9,r*0.7,r*1.3);
+  orthoCam.position.copy(persp.position);
+  controls.update();
+}
+function setView(v){
+  if(!bbox) return;
+  const r=Math.max(W,H,D)*1.4;
+  controls.target.set(0,0,0);
+  const pos={front:[0,0,r],side:[r,0,0.0001],top:[0.0001,r,0.0001],iso:[r*0.8,r*0.7,r*0.9]}[v];
+  camera.position.set(...pos);
+  controls.update();
+}
+document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>setView(b.dataset.view));
+
+/* ============================================================ *
+ *  RAYCASTING & EDITING
+ * ============================================================ */
+const ray=new THREE.Raycaster();
+const ndc=new THREE.Vector2();
+function pick(ev){
+  const rect=canvas.getBoundingClientRect();
+  ndc.x=((ev.clientX-rect.left)/rect.width)*2-1;
+  ndc.y=-((ev.clientY-rect.top)/rect.height)*2+1;
+  ray.setFromCamera(ndc,camera);
+  const hits=ray.intersectObject(mesh);
+  if(!hits.length) return null;
+  const h=hits[0];
+  if(!smoothMode){
+    const quad=Math.floor(h.faceIndex/2);
+    return {info:faceMap[quad], point:h.point};
+  }
+  // smooth mesh: derive the voxel & face from hit point + surface normal
+  const nrm=h.face.normal.clone().transformDirection(mesh.matrixWorld).normalize();
+  const f=faceFromNormal(nrm.x,nrm.y,nrm.z);
+  let x=Math.floor(h.point.x+center.x-nrm.x*0.5);
+  let y=Math.floor(h.point.y+center.y-nrm.y*0.5);
+  let z=Math.floor(h.point.z+center.z-nrm.z*0.5);
+  x=x<0?0:x>=W?W-1:x; y=y<0?0:y>=H?H-1:y; z=z<0?0:z>=D?D-1:z;
+  return {info:{x,y,z,f,vi:VI(x,y,z)}, point:h.point};
+}
+
+let editing=false;
+canvas.addEventListener('pointerdown',ev=>{
+  if(tool==='orbit'||ev.altKey||ev.button!==0) return; // let controls handle
+  const hit=pick(ev); if(!hit) return;
+  controls.enabled=false; editing=true;
+  applyTool(hit.info);
+},true);
+canvas.addEventListener('pointermove',ev=>{
+  // hover highlight
+  if(tool!=='orbit'){
+    const hit=pick(ev);
+    if(hit){ hl.visible=true; const i=hit.info; hl.position.set(i.x-center.x+0.5,i.y-center.y+0.5,i.z-center.z+0.5);}
+    else hl.visible=false;
+    if(editing && (ev.buttons&1)){ if(hit) applyTool(hit.info); }
+  } else hl.visible=false;
+});
+addEventListener('pointerup',()=>{ if(editing){editing=false;controls.enabled=true;} });
+
+const painted=new Set(); // throttle repeats within a drag
+function applyTool(info){
+  if(!info) return;
+  const {x,y,z,f,vi}=info;
+  const tag=vi+'_'+f+'_'+tool;
+  if(painted.has(tag)) return; painted.add(tag);
+  if(tool==='paint'){
+    if(window.event && window.event.shiftKey){ for(let ff=0;ff<6;ff++) overrides.set(vi*6+ff,currentColor); rebuild(); }
+    else { overrides.set(vi*6+f,currentColor); if(smoothMode||!repaintQuad(vi,f,currentColor)) rebuild(); }
+  }
+  else if(tool==='erase'){ occ[vi]=0; for(let ff=0;ff<6;ff++)overrides.delete(vi*6+ff); growBboxErase(); rebuild(); updateStats(); }
+  else if(tool==='add'){
+    const n=NORMALS[f]; const nx=x+n[0],ny=y+n[1],nz=z+n[2];
+    if(nx<0||ny<0||nz<0||nx>=W||ny>=H||nz>=D) return;
+    const nvi=VI(nx,ny,nz); if(occ[nvi]) return;
+    occ[nvi]=1; for(let ff=0;ff<6;ff++) overrides.set(nvi*6+ff,currentColor);
+    growBbox(nx,ny,nz); rebuild(); updateStats();
+  }
+  else if(tool==='eyedrop'){ setColor(faceColor(x,y,z,f)); painted.clear(); }
+  else if(tool==='bucket'){ bucketFill(x,y,z,f); rebuild(); }
+}
+canvas.addEventListener('pointerup',()=>painted.clear());
+canvas.addEventListener('pointerdown',()=>painted.clear());
+
+function growBbox(x,y,z){
+  if(!bbox){bbox={x0:x,y0:y,z0:z,x1:x,y1:y,z1:z};return;}
+  bbox.x0=Math.min(bbox.x0,x);bbox.y0=Math.min(bbox.y0,y);bbox.z0=Math.min(bbox.z0,z);
+  bbox.x1=Math.max(bbox.x1,x);bbox.y1=Math.max(bbox.y1,y);bbox.z1=Math.max(bbox.z1,z);
+}
+function growBboxErase(){ computeBbox(); }
+
+// flood fill across coplanar, same-direction, same-color, connected EXPOSED faces
+function bucketFill(sx,sy,sz,f){
+  const target=faceColor(sx,sy,sz,f);
+  if(target===currentColor) return;
+  const axis=f>>1; // 0:x faces,1:y faces,2:z faces
+  const seen=new Set(); const stack=[[sx,sy,sz]];
+  const isExposed=(x,y,z)=>{
+    if(x<0||y<0||z<0||x>=W||y>=H||z>=D||!occ[VI(x,y,z)]) return false;
+    const n=NORMALS[f]; const nx=x+n[0],ny=y+n[1],nz=z+n[2];
+    const inside=nx>=0&&ny>=0&&nz>=0&&nx<W&&ny<H&&nz<D;
+    return !(inside&&occ[VI(nx,ny,nz)]);
+  };
+  // neighbors within the face plane
+  const dirs = axis===0 ? [[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]
+            : axis===1 ? [[1,0,0],[-1,0,0],[0,0,1],[0,0,-1]]
+            :            [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0]];
+  while(stack.length){
+    const [x,y,z]=stack.pop(); const key=x+','+y+','+z;
+    if(seen.has(key)) continue; seen.add(key);
+    if(!isExposed(x,y,z)) continue;
+    if(faceColor(x,y,z,f)!==target) continue;
+    overrides.set(VI(x,y,z)*6+f,currentColor);
+    for(const d of dirs) stack.push([x+d[0],y+d[1],z+d[2]]);
+  }
+}
+
+/* ============================================================ *
+ *  TOOLS / COLOR UI
+ * ============================================================ */
+document.querySelectorAll('.tool').forEach(t=>t.onclick=()=>setTool(t.dataset.tool));
+function setTool(t){ tool=t; document.querySelectorAll('.tool').forEach(e=>e.classList.toggle('active',e.dataset.tool===t)); hl.visible=false; }
+addEventListener('keydown',e=>{
+  if(document.getElementById('editor').classList.contains('show')) return;
+  const m={o:'orbit',b:'paint',g:'add',e:'erase',f:'bucket',i:'eyedrop'};
+  if(m[e.key]) setTool(m[e.key]);
+});
+
+const curColor=document.getElementById('curColor'), curHex=document.getElementById('curHex');
+function setColor(rgb){ currentColor=rgb; const hex='#'+rgb.toString(16).padStart(6,'0'); curColor.value=hex; curHex.textContent=hex; markSwatch(); }
+curColor.oninput=()=>setColor(parseInt(curColor.value.slice(1),16));
+
+function buildPalette(){
+  const count=new Map();
+  for(const name of SLOTS){ const s=slots[name]; if(!s)continue;
+    for(let i=0;i<s.data.length;i+=4){ if(s.data[i+3]<=TH)continue;
+      const k=(s.data[i]<<16)|(s.data[i+1]<<8)|s.data[i+2];
+      count.set(k,(count.get(k)||0)+1);
+    }
+  }
+  const top=[...count.entries()].sort((a,b)=>b[1]-a[1]).slice(0,28).map(e=>e[0]);
+  const pal=document.getElementById('palette'); pal.innerHTML='';
+  top.forEach(rgb=>{ const d=document.createElement('div'); d.className='sw'; d.dataset.rgb=rgb;
+    d.style.background='#'+rgb.toString(16).padStart(6,'0'); d.onclick=()=>setColor(rgb); pal.appendChild(d); });
+  if(top.length) setColor(currentColor);
+}
+function markSwatch(){ document.querySelectorAll('.sw').forEach(s=>s.classList.toggle('active',+s.dataset.rgb===currentColor)); }
+
+/* ============================================================ *
+ *  DISPLAY toggles
+ * ============================================================ */
+document.getElementById('shaded').onchange=e=>{ mesh.material=e.target.checked?matShaded:matFlat; };
+document.getElementById('helpers').onchange=e=>{ gridHelper.visible=axes.visible=e.target.checked; };
+const smoothEl=document.getElementById('smooth');
+smoothEl.oninput=()=>{ document.getElementById('smoothV').textContent=smoothEl.value; };
+smoothEl.onchange=()=>{ smoothness=+smoothEl.value; if(occ){ rebuild(); updateStats(); } }; // rebuild on release
+document.getElementById('ortho').onchange=e=>{ switchCamera(e.target.checked); };
+function switchCamera(useOrtho){
+  const old=camera;
+  camera = useOrtho?orthoCam:persp;
+  camera.position.copy(old.position);
+  controls.object=camera;
+  syncOrtho();
+  controls.update();
+}
+function syncOrtho(){
+  const r=(bbox?Math.max(W,H,D):60)*0.75;
+  orthoCam.left=-r*aspect; orthoCam.right=r*aspect; orthoCam.top=r; orthoCam.bottom=-r;
+  orthoCam.updateProjectionMatrix();
+}
+
+/* ============================================================ *
+ *  RESIZE / RENDER LOOP
+ * ============================================================ */
+function resize(){
+  const w=canvas.clientWidth,h=canvas.clientHeight;
+  renderer.setSize(w,h,false);
+  aspect=w/h;
+  persp.aspect=aspect; persp.updateProjectionMatrix();
+  syncOrtho();
+}
+new ResizeObserver(resize).observe(canvas);
+function loop(){ controls.update(); if(!contextLost) renderer.render(scene,camera); requestAnimationFrame(loop); }
+resize(); loop();
+
+function updateStats(){
+  let solid=0; if(occ) for(let i=0;i<occ.length;i++) solid+=occ[i];
+  const idx=mesh.geometry.getIndex(), pos=mesh.geometry.getAttribute('position');
+  const tris=smoothMode?(idx?idx.count/3:0):faceMap.length*2;
+  document.getElementById('stats').innerHTML =
+    occ?`grid ${W}×${H}×${D}<br>${solid.toLocaleString()} voxels<br>${(smoothMode?'smooth':'sharp')} · ${Math.round(tris).toLocaleString()} tris`:'';
+}
+
+/* ============================================================ *
+ *  SPRITE EXPORT  (orthographic, nearest-neighbor downscale)
+ * ============================================================ */
+// One reusable offscreen render target — NEVER create extra WebGLRenderers
+// (each renderer is a separate GL context; browsers cap them at ~16 and the
+//  oldest — our main viewport — gets killed once you exceed it).
+let _rt=null,_rtSize=0;
+function getRT(s){
+  if(_rt&&_rtSize===s) return _rt;
+  if(_rt) _rt.dispose();
+  _rt=new THREE.WebGLRenderTarget(s,s,{depthBuffer:true,stencilBuffer:false});
+  _rt.texture.colorSpace=THREE.SRGBColorSpace; // match on-screen colors
+  _rtSize=s; return _rt;
+}
+const _flipCanvas=document.createElement('canvas');
+function renderToCanvas(camDir, up, size, ss){
+  const helpersWere={g:gridHelper.visible,a:axes.visible,h:hl.visible};
+  gridHelper.visible=axes.visible=hl.visible=false;
+  const SS=size*ss, rt=getRT(SS);
+  const radius=Math.sqrt(W*W+H*H+D*D)/2*1.02;
+  const cam=new THREE.OrthographicCamera(-radius,radius,radius,-radius,0.01,radius*10);
+  cam.up.copy(up);
+  cam.position.copy(camDir.clone().normalize().multiplyScalar(radius*3));
+  cam.lookAt(0,0,0);
+  // render into the target using the SHARED main renderer
+  const prevTarget=renderer.getRenderTarget();
+  const prevClear=renderer.getClearColor(new THREE.Color()), prevAlpha=renderer.getClearAlpha();
+  renderer.setClearColor(0x000000,0);
+  renderer.setRenderTarget(rt);
+  renderer.clear();
+  renderer.render(scene,cam);
+  renderer.setRenderTarget(prevTarget);
+  renderer.setClearColor(prevClear,prevAlpha);
+  // read back (GL pixels are bottom-up) into a full-res canvas
+  const buf=new Uint8Array(SS*SS*4);
+  renderer.readRenderTargetPixels(rt,0,0,SS,SS,buf);
+  _flipCanvas.width=_flipCanvas.height=SS;
+  const fctx=_flipCanvas.getContext('2d');
+  const img=fctx.createImageData(SS,SS), row=SS*4;
+  for(let y=0;y<SS;y++) img.data.set(buf.subarray((SS-1-y)*row,(SS-1-y)*row+row), y*row);
+  fctx.putImageData(img,0,0);
+  // nearest-neighbor downscale for crisp pixels
+  const out=document.createElement('canvas'); out.width=out.height=size;
+  const ctx=out.getContext('2d'); ctx.imageSmoothingEnabled=false;
+  ctx.drawImage(_flipCanvas,0,0,size,size);
+  gridHelper.visible=helpersWere.g; axes.visible=helpersWere.a; hl.visible=helpersWere.h;
+  return out;
+}
+function download(canvas,name){
+  const a=document.getElementById('dl'); a.download=name; a.href=canvas.toDataURL('image/png'); a.click();
+}
+document.getElementById('renderSprite').onclick=()=>{
+  if(!bbox)return alert('Generate a model first.');
+  const size=+document.getElementById('spriteSize').value, ss=+document.getElementById('ss').value;
+  const dirV=camera.position.clone().sub(controls.target);
+  const c=renderToCanvas(dirV,camera.up.clone(),size,ss);
+  download(c,'sprite.png');
+};
+document.getElementById('renderTurn').onclick=()=>{
+  if(!bbox)return alert('Generate a model first.');
+  const size=+document.getElementById('spriteSize').value, ss=+document.getElementById('ss').value;
+  const N=Math.max(2,+document.getElementById('turnN').value);
+  // keep current elevation, sweep azimuth
+  const d0=camera.position.clone().sub(controls.target);
+  const elev=Math.asin(d0.y/d0.length());
+  const cols=Math.ceil(Math.sqrt(N)), rows=Math.ceil(N/cols);
+  const sheet=document.createElement('canvas'); sheet.width=cols*size; sheet.height=rows*size;
+  const sctx=sheet.getContext('2d'); sctx.imageSmoothingEnabled=false;
+  for(let i=0;i<N;i++){
+    const az=i/N*Math.PI*2;
+    const dirV=new THREE.Vector3(Math.cos(elev)*Math.sin(az),Math.sin(elev),Math.cos(elev)*Math.cos(az));
+    const c=renderToCanvas(dirV,new THREE.Vector3(0,1,0),size,ss);
+    sctx.drawImage(c,(i%cols)*size,Math.floor(i/cols)*size);
+  }
+  download(sheet,'turnaround_'+N+'.png');
+};
+
+/* ============================================================ *
+ *  MODEL EXPORT
+ * ============================================================ */
+document.getElementById('expGLB').onclick=()=>{
+  if(!mesh.geometry.getAttribute('position'))return alert('Generate a model first.');
+  // export with a Standard material so vertex colors travel cleanly into glTF viewers
+  const expMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,metalness:0});
+  const saved=mesh.material; mesh.material=expMat;
+  new GLTFExporter().parse(mesh,res=>{
+    mesh.material=saved; expMat.dispose();
+    const blob=new Blob([res],{type:'model/gltf-binary'});
+    const a=document.getElementById('dl'); a.download='model.glb'; a.href=URL.createObjectURL(blob); a.click();
+  },err=>{mesh.material=saved;expMat.dispose();alert('Export failed: '+err);},{binary:true});
+};
+document.getElementById('expOBJ').onclick=()=>{
+  const pos=mesh.geometry.getAttribute('position'); if(!pos)return alert('Generate a model first.');
+  const col=mesh.geometry.getAttribute('color'), index=mesh.geometry.getIndex();
+  let s='# Voxelizer export — vertices carry r g b\n';
+  for(let i=0;i<pos.count;i++) s+=`v ${pos.getX(i).toFixed(3)} ${pos.getY(i).toFixed(3)} ${pos.getZ(i).toFixed(3)} ${col.getX(i).toFixed(3)} ${col.getY(i).toFixed(3)} ${col.getZ(i).toFixed(3)}\n`;
+  if(index){ for(let i=0;i<index.count;i+=3) s+=`f ${index.getX(i)+1} ${index.getX(i+1)+1} ${index.getX(i+2)+1}\n`; }
+  else     { for(let i=0;i<pos.count;i+=3) s+=`f ${i+1} ${i+2} ${i+3}\n`; }
+  const blob=new Blob([s],{type:'text/plain'});
+  const a=document.getElementById('dl'); a.download='model.obj'; a.href=URL.createObjectURL(blob); a.click();
+};
+
+/* ============================================================ *
+ *  2D PAINT EDITOR (draw / fix views in-app)
+ * ============================================================ */
+let edName=null, edScale=1, edTool='pencil', edDown=false;
+const editorEl=document.getElementById('editor'), editCanvas=document.getElementById('editCanvas');
+function open2DEditor(name){
+  edName=name;
+  let s=slots[name];
+  if(!s){ // start a blank 32x32 (or match existing grid) canvas
+    const w= (name==='top'||name==='bottom')? (W||32) : (W||32);
+    const h= (name==='top'||name==='bottom')? (D||32) : (H||32);
+    const data=new Uint8ClampedArray(w*h*4);
+    s=slots[name]={w,h,data};
+  }
+  document.getElementById('editTitle').textContent='Edit "'+name+'" ('+s.w+'×'+s.h+')';
+  edScale=Math.max(2,Math.floor(420/Math.max(s.w,s.h)));
+  editCanvas.width=s.w*edScale; editCanvas.height=s.h*edScale;
+  drawEd();
+  editorEl.classList.add('show');
+}
+function drawEd(){
+  const s=slots[edName]; const ctx=editCanvas.getContext('2d'); ctx.imageSmoothingEnabled=false;
+  ctx.clearRect(0,0,editCanvas.width,editCanvas.height);
+  const tmp=document.createElement('canvas'); tmp.width=s.w; tmp.height=s.h;
+  tmp.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(s.data),s.w,s.h),0,0);
+  ctx.drawImage(tmp,0,0,editCanvas.width,editCanvas.height);
+}
+function edPaintAt(ev){
+  const s=slots[edName]; const rect=editCanvas.getBoundingClientRect();
+  const px=Math.floor((ev.clientX-rect.left)/edScale), py=Math.floor((ev.clientY-rect.top)/edScale);
+  if(px<0||py<0||px>=s.w||py>=s.h) return;
+  const i=(py*s.w+px)*4;
+  if(edTool==='pick'){ const c=(s.data[i]<<16)|(s.data[i+1]<<8)|s.data[i+2];
+    document.getElementById('edColor').value='#'+c.toString(16).padStart(6,'0'); return; }
+  if(edTool==='erase'){ s.data[i+3]=0; }
+  else { const rgb=parseInt(document.getElementById('edColor').value.slice(1),16);
+    s.data[i]=(rgb>>16)&255; s.data[i+1]=(rgb>>8)&255; s.data[i+2]=rgb&255; s.data[i+3]=255; }
+  drawEd();
+}
+editCanvas.addEventListener('pointerdown',e=>{edDown=true;edPaintAt(e);});
+editCanvas.addEventListener('pointermove',e=>{if(edDown)edPaintAt(e);});
+addEventListener('pointerup',()=>edDown=false);
+document.getElementById('edPencil').onclick=()=>edTool='pencil';
+document.getElementById('edErase').onclick=()=>edTool='erase';
+document.getElementById('edPick').onclick=()=>edTool='pick';
+document.getElementById('edCancel').onclick=()=>editorEl.classList.remove('show');
+document.getElementById('edApply').onclick=()=>{ drawThumb(edName); buildPalette(); editorEl.classList.remove('show'); if(occ) build(); };
+
+setColor(0xffffff);
+
+// auto-run the ambulance example for smoke-testing: index.html?demo=1
+if(location.search.includes('demo')){ addEventListener('load',()=>document.getElementById('loadExample').click()); }
+
+// self-test (?selftest=1): build + exercise sprite/turnaround/GLB paths, report into HUD
+if(location.search.includes('selftest')){
+  addEventListener('load',()=>{
+    document.getElementById('loadExample').click();
+    setTimeout(()=>{
+      const hud=document.getElementById('hud');
+      try{
+        if(!bbox) throw new Error('model not built');
+        // default smoothness=2 -> first build is smooth; verify it produced an indexed isosurface
+        if(!smoothMode||!mesh.geometry.getIndex()) throw new Error('smooth mesh missing');
+        const smoothTris=mesh.geometry.getIndex().count/3;
+        // STRESS: 30 offscreen renders. Old code made a new WebGLRenderer each (~16 cap -> main
+        // context killed by ~render 12). With the shared render-target path this must survive.
+        for(let i=0;i<30;i++){const az=i/30*6.283;renderToCanvas(new THREE.Vector3(Math.sin(az),0.6,Math.cos(az)),new THREE.Vector3(0,1,0),64,4);}
+        const gl=renderer.getContext();
+        // log the critical verdict SYNCHRONOUSLY (before any async work / virtual-time expiry)
+        const ok=!gl.isContextLost();
+        const m='SELFTEST '+(ok?'OK':'FAIL')+' — voxels='+occ.reduce((a,b)=>a+b,0)+' smoothTris='+smoothTris+' stress=30 mainCtxLost='+gl.isContextLost();
+        hud.innerHTML=m; console.log('###'+m);
+        smoothness=0; buildMesh();                                                     // sharp path
+        bucketFill(bbox.x0,bbox.y0,bbox.z0,4); rebuild();                              // edit path
+        smoothness=4; rebuild();                                                       // heavier smoothing
+        new GLTFExporter().parse(mesh,(glb)=>{console.log('###GLB ok bytes='+glb.byteLength);},
+          e=>{console.log('###GLB FAIL: '+e);},{binary:true});
+      }catch(err){ const m='SELFTEST FAIL: '+err.message+' | '+err.stack;hud.innerHTML=m;console.log('###'+m); }
+    },2800);
+  });
+}
+</script>
+</body>
+</html>
